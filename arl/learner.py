@@ -50,13 +50,24 @@ def evaluate(policy, fragment):
     return Result(frozen_loss(policy,fragment,ys,adv),tuple(v/n for v in g),ys,adv,n)
 
 
-def update(state, fragments, lr=0.01, beta=0.9):
+def combine(results):
+    """Transition-weighted batch gradient over per-fragment results."""
+    n=sum(r.count for r in results)
+    return tuple(math.fsum(r.gradient[j]*r.count for r in results)/n for j in range(7))
+
+
+def apply(state, fragments, lr=0.01, beta=0.9):
+    """One full batch update; also returns the batch gradient it applied."""
     if not fragments or not 0 <= beta < 1 or lr <= 0:
         raise ValueError('invalid update')
     results=tuple(evaluate(state.policy,f) for f in fragments)
-    n=sum(r.count for r in results)
-    gradient=tuple(math.fsum(r.gradient[j]*r.count for r in results)/n for j in range(7))
+    gradient=combine(results)
     momentum=tuple(beta*m+g for m,g in zip(state.momentum,gradient))
     theta=tuple(w-lr*m for w,m in zip(state.policy.theta,momentum))
     new=TrainState(Policy(state.policy.version+1,theta),momentum,state.step+1)
+    return new,results,gradient
+
+
+def update(state, fragments, lr=0.01, beta=0.9):
+    new,results,_=apply(state,fragments,lr,beta)
     return new,results
